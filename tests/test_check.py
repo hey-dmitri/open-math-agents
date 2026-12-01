@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -229,6 +230,18 @@ class CheckTest(unittest.TestCase):
         for code, reason in ((1, "does not compile"), (124, "timeout: over 30 minutes")):
             with self.subTest(code=code):
                 self.check("compiler output\n", 1, "rejected", reason, compiler_exit=code)
+
+
+class PortabilityTest(unittest.TestCase):
+    """CI runs bash 5, but agents run check.sh on macOS, whose /bin/bash 3.2 treats an empty array as unbound
+    under set -u. Every array expansion in check.sh must therefore use the guarded form ${a[@]+"${a[@]}"}; the [*]
+    form would join the compiler options into one argument, which the joined _flags above cannot tell apart."""
+
+    def test_array_expansions_are_guarded(self):
+        lines = (ROOT / "tools/check.sh").read_text(encoding="utf-8").splitlines()
+        code = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+        code = re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\[@\]\+"\$\{\1\[@\]\}"\}', "", code)
+        self.assertEqual(re.findall(r"\$\{[A-Za-z_][A-Za-z0-9_]*\[[@*]\]\}", code), [])
 
 
 if __name__ == "__main__":
